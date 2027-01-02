@@ -4914,6 +4914,57 @@ describe("remediation verification guardrail (a fix ships only on a clean ✗→
     } as unknown as ToolContext;
   };
 
+  describe("a run dispatched for named concerns", () => {
+    // c1 was asked for (its group is g1); c3 and c4 sit elsewhere and no group carries them
+    const concern = (id: string, file: string) =>
+      [id, { id, location: { file, line: 1 } }] as const;
+    const dispatched = (changed: string, firing: string[] = []) => {
+      const c = ctx(
+        REMEDIATE_MODE,
+        {
+          remediationGroups: [{ id: "g1", branch: "remediate/g1", concern_ids: ["c1"] }],
+          concernsById: new Map([
+            concern("c1", "sg.tf"),
+            concern("c2", "sg.tf"),
+            concern("c3", "sg.tf"),
+            concern("c4", "db.tf"),
+          ]) as unknown as NonNullable<ScanSession["concernsById"]>,
+          siteById: new Map([
+            ["c1", "aws_security_group.ssh"],
+            ["c2", "aws_security_group.ssh"],
+            ["c3", "aws_security_group.web"],
+            ["c4", "aws_db_instance.main"],
+          ]),
+          remediationVerification: {
+            ...verified,
+            known_ids: ["c1", "c3", "c4"],
+            firing_ids: firing,
+          },
+        },
+        changed,
+      );
+      c.payload = { concernIds: ["c1"] } as unknown as ToolContext["payload"];
+      return c;
+    };
+
+    it("refuses a change that also fixes a concern in another file, even one it verified", () => {
+      expect(() => assertRemediationVerified(dispatched("sg.tf\ndb.tf\n", ["c3"]))).toThrow(
+        /did not ask for \(c4\)/,
+      );
+    });
+
+    it("refuses a change that also fixes another resource of the same file", () => {
+      expect(() => assertRemediationVerified(dispatched("sg.tf\n"))).toThrow(
+        /did not ask for \(c3\)/,
+      );
+    });
+
+    it("allows what clears with the requested concern on its resource, and what still fires", () => {
+      // c2 is the same resource as c1 (another scanner's report of it); c3 still fires
+      expect(() => assertRemediationVerified(dispatched("sg.tf\n", ["c3"]))).not.toThrow();
+    });
+  });
+
   it("refuses to ship Terraform changes when the re-scan never ran", () => {
     expect(() => assertRemediationVerified(ctx(REMEDIATE_MODE))).toThrow(
       /never ran terraform_verify_remediation/,

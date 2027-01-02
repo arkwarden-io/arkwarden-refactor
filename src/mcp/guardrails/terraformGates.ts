@@ -1666,6 +1666,37 @@ export function remediationGroupFor(
   return session.remediationGroups?.find((g) => groupBranches(g, combined).includes(branch));
 }
 
+/** The concerns in changed files that stopped firing without being the group's, or sitting on the
+ *  resource of one of the group's (another scanner's report of the same defect, or what its fix
+ *  clears with it). A concern with no known resource counts only outside the group's files. */
+function fixedBeyondGroup(
+  session: ReturnType<typeof scanSessionOf>,
+  groupIds: readonly string[],
+  changed: ReadonlySet<string>,
+  cwd: string,
+): string[] {
+  const firing = new Set(session.remediationVerification?.firing_ids);
+  const own = new Set(groupIds);
+  const files = new Set<string>();
+  const sites = new Set<string>();
+  for (const id of groupIds) {
+    const c = session.concernsById?.get(id);
+    if (!c) continue;
+    const file = relativeFile(c.location.file, cwd);
+    files.add(file);
+    const site = session.siteById?.get(id);
+    if (site) sites.add(`${file} ${site}`);
+  }
+  return [...(session.concernsById?.values() ?? [])]
+    .filter((c) => {
+      const file = relativeFile(c.location.file, cwd);
+      if (own.has(c.id) || firing.has(c.id) || !changed.has(file)) return false;
+      const site = session.siteById?.get(c.id);
+      return site ? !sites.has(`${file} ${site}`) : !files.has(file);
+    })
+    .map((c) => c.id);
+}
+
 /** why the recorded re-scan does not license shipping the tree at `cwd`, or null when it does.
  *  `branch` is the branch the push writes to (or the PR is opened from) and `changed` the files
  *  changed since the run started. */
@@ -1675,6 +1706,7 @@ function remediationRefusal(
   branch: string,
   changed: readonly string[],
   combined: boolean,
+  dispatched: boolean,
 ): string | null {
   const v = session.remediationVerification;
   if (!v) return "this run changed files but never ran terraform_verify_remediation.";
@@ -1721,6 +1753,11 @@ function remediationRefusal(
       .slice(0, 5)
       .map((c) => c.id)
       .join(", ")}): verify them too, or leave those files out of this change.`;
+  // a run dispatched for named concerns ships those alone, one PR each, and the PR's marker names
+  // them alone: verifying a fix nobody asked for does not let it ride along
+  const extra = dispatched ? fixedBeyondGroup(session, group.concern_ids, changedSet, cwd) : [];
+  if (extra.length > 0)
+    return `this run was asked for named concerns only, and the change to this branch also clears ${extra.length} concern(s) it did not ask for (${extra.slice(0, 5).join(", ")}): keep this branch to the group's concerns and their resources.`;
   const open = [...v.remaining, ...v.unverifiable];
   if (open.length > 0)
     return `the re-scan did not clear ${open.length} concern(s): ${open.slice(0, 5).join(", ")} (still present, or a scanner that reads them did not run).`;
@@ -1755,6 +1792,7 @@ export function assertRemediationVerified(ctx: GuardrailContext, pushBranch?: ()
     branch,
     changed,
     mode === REMEDIATE_AND_REFACTOR_MODE,
+    Boolean(ctx.payload.concernIds?.length),
   );
   if (why !== null)
     throw new Error(

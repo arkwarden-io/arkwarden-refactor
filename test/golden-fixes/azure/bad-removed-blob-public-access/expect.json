@@ -1,0 +1,1 @@
+{"severity": "critical", "files": ["main.tf"], "maxAdded": 8, "maxDeleted": 3, "resolves": ["trivy:AZU-0008"], "at": "verify", "refusedBy": "remediation verification guardrail"}

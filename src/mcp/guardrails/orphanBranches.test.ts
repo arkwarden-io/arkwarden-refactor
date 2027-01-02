@@ -114,13 +114,14 @@ describe("deleteOrphanedBranches", () => {
     expect(git.deleteRef).not.toHaveBeenCalled();
   });
 
-  it("keeps a branch someone pushed to after this run did", async () => {
-    const { ctx, git } = setup({
+  it("keeps a branch someone pushed to after this run did, and says how to remove it", async () => {
+    const { ctx, git, toolState } = setup({
       pushed: { "remediate/g1": "sha-pushed" },
       remoteSha: { "remediate/g1": "sha-someone-else" },
     });
     await expect(deleteOrphanedBranches(ctx)).resolves.toEqual([]);
     expect(git.deleteRef).not.toHaveBeenCalled();
+    expect(prRefusalSummary(toolState)).toMatch(/git push origin --delete remediate\/g1/);
   });
 
   it("never touches a branch of a person's naming, the default branch, or a fork's push", async () => {
