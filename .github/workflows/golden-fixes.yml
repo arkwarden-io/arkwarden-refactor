@@ -42,11 +42,10 @@ jobs:
         run: |
           relevant=true
           if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
-            ':(glob)src/mcp/**' \
-            ':(glob)src/scan/**' \
+            ':(glob)src/**' \
             ':(glob)test/golden-fixes/**' \
-            ':(glob)test/harness/golden*' \
-            ':(glob)test/deterministic/goldenFixes.*' \
+            ':(glob)test/harness/**' \
+            ':(glob)test/deterministic/**' \
             ':(glob)docker/checkov-requirements.txt' \
             ':(glob)package.json' \
             ':(glob)pnpm-lock.yaml' \
@@ -65,7 +64,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cloud: [aws, azure, gcp]
+        # `runs` and `modes` drive the whole Action, and the modes with no re-scan, against
+        # local stand-ins for the host and the model
+        cloud: [aws, azure, gcp, runs, modes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,8 +160,15 @@ jobs:
       - name: Run the golden and bad fixes
         env:
           ARKWARDEN_GOLDEN_FIXES: "1"
+          ARKWARDEN_ACTION_E2E: "1"
           CLOUD: ${{ matrix.cloud }}
-        run: node node_modules/vitest/vitest.mjs run "test/deterministic/goldenFixes.${CLOUD}.test.ts"
+        run: |
+          case "$CLOUD" in
+            runs) tests=test/deterministic/actionRun. ;;
+            modes) tests=test/deterministic/writingModes.test.ts ;;
+            *) tests="test/deterministic/goldenFixes.${CLOUD}.test.ts" ;;
+          esac
+          node node_modules/vitest/vitest.mjs run "$tests"
 
   # One result for the three clouds. A skipped matrix reports no per-cloud check, so
   # requiring those by name would leave every other pull request waiting forever.

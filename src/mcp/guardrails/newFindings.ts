@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import {
   changedFilesSinceRunStart,
   type GuardrailContext,
@@ -43,6 +44,34 @@ const blocked = (reason: string) => new Error(`push/PR blocked (new finding guar
 export function gapsThatCount(result: GateScanResult | undefined): string[] {
   return (result?.coverage?.gaps ?? []).filter(
     (gap) => !/^[\w-]+ did not run: .*not installed$/.test(gap) && !gap.startsWith("betterleaks "),
+  );
+}
+
+/** whether `text` names `path`, and not only a longer path that ends with it */
+function namesPath(text: string, path: string): boolean {
+  for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, at + 1)) {
+    if (!/[\w./-]/.test(text[at - 1] ?? " ") || text.slice(0, at).endsWith("./")) return true;
+  }
+  return false;
+}
+
+/**
+ * The gaps of the changed tree that the run's start does not excuse. One that was there before is
+ * excused, unless it can cover the change: a scanner that failed to run read none of it, a list cut
+ * short ("and 3 more") may hide a changed file, and one that names a changed file, or its directory,
+ * may be about the new content.
+ */
+export function unexcusedGaps(
+  gaps: readonly string[],
+  before: readonly string[],
+  changed: readonly string[],
+): string[] {
+  const places = changed.flatMap((file) => [file, dirname(file)]).filter((path) => path !== ".");
+  return gaps.filter(
+    (gap) =>
+      !before.includes(gap) ||
+      / did not run\b| more\b/.test(gap) ||
+      places.some((path) => namesPath(gap, path)),
   );
 }
 
@@ -112,8 +141,8 @@ export async function assertNoNewGatingFinding(
   let gaps = gapsThatCount(result);
   if (gaps.length > 0) {
     // rare, so the second scan runs only now: a gap the tree already had is not the change's
-    const before = new Set(gapsThatCount(await scanCommit(ctx, scanners, baseSha, baseSha)));
-    gaps = gaps.filter((gap) => !before.has(gap));
+    const before = gapsThatCount(await scanCommit(ctx, scanners, baseSha, baseSha));
+    gaps = unexcusedGaps(gaps, before, changed);
   }
   if (gaps.length > 0) {
     throw blocked(
