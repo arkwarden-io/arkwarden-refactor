@@ -69,7 +69,7 @@ describe.skipIf(!ACTION_E2E)("the Action, Remediate, end to end", () => {
 
     expect(run.code, run.log).toBe(0);
     expect(refusals().join("\n")).toMatch(/it did not ask for/);
-    expect(s.pulls).toHaveLength(1);
+    expect(s.pulls, [...refusals(), run.log].join("\n")).toHaveLength(1);
     const head = (s.pulls[0]!.head as { ref: string }).ref;
     expect(changedOn(head)).toEqual(["sg.tf"]);
     expect(marker(s.pulls[0]!.body)).toBe(ssh);

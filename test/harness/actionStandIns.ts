@@ -85,6 +85,8 @@ export type StandInOptions = {
   pullFiles?: Record<string, unknown>[];
   /** the Cloud's answers, by path suffix; anything else is `200 {}` */
   cloud?: (r: Recorded) => { status: number; body: unknown } | undefined;
+  /** GitHub routes a test serves itself, asked before the ones here */
+  github?: (r: Recorded) => { status: number; body: unknown } | undefined;
   /** the scripted model. Called only for the agent's own turns (the request carries tools) */
   steps?: Step[];
 };
@@ -289,6 +291,8 @@ export async function startStandIns(
     const body = r.body ? (JSON.parse(r.body) as Record<string, unknown>) : {};
     const get = r.method === "GET";
     let m: RegExpExecArray | null;
+    const own = options.github?.(r);
+    if (own) return json(res, own.status, own.body);
     if (r.path === "/graphql") return json(res, 200, { data: {} });
     if (r.path === "/installation/token") return json(res, 204, undefined);
     if (path === "" && get) return json(res, 200, repository);
@@ -445,7 +449,8 @@ export async function startStandIns(
         path: rest || "/",
         query: u.search,
         headers: req.headers,
-        body: raw.toString("utf8"),
+        // the report is sent gzipped
+        body: (req.headers["content-encoding"] === "gzip" ? gunzipSync(raw) : raw).toString("utf8"),
       };
       requests.push(record);
       if (prefix === "gh") return github(record, res);

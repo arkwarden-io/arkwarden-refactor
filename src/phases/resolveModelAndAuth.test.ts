@@ -21,7 +21,11 @@ vi.mock("#app/utils/agent/vertex", () => ({
 
 import { autoSelectsFreeModel } from "#app/agents/opencodeShared";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
-import { FreeModelNotAllowedError, type FreeModelPolicy } from "#app/utils/agent/freeModelPolicy";
+import {
+  decideFreeModelPolicy,
+  FreeModelNotAllowedError,
+  type FreeModelPolicy,
+} from "#app/utils/agent/freeModelPolicy";
 import { resolveRunModel } from "#app/utils/agent/modelResolver";
 import { materializeVertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -223,6 +227,33 @@ describe("resolveModelAndAuth — the free hosted model is opt-in on private and
     params.runContext = { ...params.runContext, plan: "none" };
     await expect(resolveModelAndAuth(params)).rejects.toBeInstanceOf(FreeModelNotAllowedError);
   });
+
+  it.each([
+    [false, "refused"],
+    [true, "served with the notice"],
+  ] as const)(
+    "PRC-37: a Free organisation's private repository with allow_free_model %s is %s",
+    async (allow, _outcome) => {
+      vi.mocked(resolveRunModel).mockResolvedValue(freeFallback);
+      const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+      const params = makeParams({
+        freeModelPolicy: decideFreeModelPolicy({
+          allow,
+          visibility: "private",
+          cloudConnected: true,
+        }),
+      });
+      params.runContext = { ...params.runContext, plan: "none" };
+      const run = resolveModelAndAuth(params);
+      if (!allow) {
+        await expect(run).rejects.toThrow("set `allow_free_model: true` on the step");
+        expect(warning).not.toHaveBeenCalled();
+        return;
+      }
+      await expect(run).resolves.toMatchObject({ resolvedModel: "opencode/big-pickle" });
+      expect(warning.mock.calls[0]?.[0]).toMatch(/free model hosted by OpenCode/);
+    },
+  );
 
   it("refuses a run whose policy was never decided (counts as refused)", async () => {
     vi.mocked(resolveRunModel).mockResolvedValue(freeFallback);
